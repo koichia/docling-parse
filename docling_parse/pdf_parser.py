@@ -22,6 +22,7 @@ from docling_core.types.doc.page import (
     TextDirection,
 )
 
+from docling_parse.pdf_parsers import PdfPasswordError  # type: ignore[import]
 from docling_parse.pdf_parsers import pdf_parser_v2  # type: ignore[import]
 from docling_parse.pdf_parsers import pdf_sanitizer  # type: ignore[import]
 
@@ -445,14 +446,29 @@ class DoclingPdfParser:
         path_or_stream: Union[str, Path, BytesIO],
         lazy: bool = True,
         boundary_type: PdfPageBoundaryType = PdfPageBoundaryType.CROP_BOX,
+        password: Optional[str] = None,
     ) -> PdfDocument:
+        """Load a PDF document.
+
+        Parameters:
+            path_or_stream: Path to the PDF file, or a BytesIO with its content.
+            lazy: If False, parse all pages immediately.
+            boundary_type: Page boundary used for the page geometry.
+            password: Password for an encrypted PDF. Not needed for PDFs that
+                only carry an owner password (permission restrictions).
+
+        Raises:
+            PdfPasswordError: The PDF is encrypted and the password is
+                incorrect or missing.
+            RuntimeError: The document could not be loaded.
+        """
 
         if isinstance(path_or_stream, str):
             path_or_stream = Path(path_or_stream)
 
         if isinstance(path_or_stream, Path):
             key = f"key={str(path_or_stream)}"  # use filepath as internal handle
-            success = self._load_document(key=key, filename=str(path_or_stream))
+            success = self._load_document(key=key, filename=str(path_or_stream), password=password)
 
         elif isinstance(path_or_stream, BytesIO):
             hasher = hashlib.md5()
@@ -463,7 +479,7 @@ class DoclingPdfParser:
             hash = hasher.hexdigest()
 
             key = f"key={hash}"  # use md5 hash as internal handle
-            success = self._load_document_from_bytesio(key=key, data=path_or_stream)
+            success = self._load_document_from_bytesio(key=key, data=path_or_stream, password=password)
 
         if success:
             result_doc = PdfDocument(
@@ -476,26 +492,28 @@ class DoclingPdfParser:
         else:
             raise RuntimeError(f"Failed to load document with key {key}")
 
-    def _load_document(self, key: str, filename: str) -> bool:
+    def _load_document(self, key: str, filename: str, password: Optional[str] = None) -> bool:
         """Load a document by key and filename.
 
         Parameters:
             key (str): The unique key to identify the document.
             filename (str): The path to the document file to load.
+            password (Optional[str]): Password for an encrypted document.
 
         Returns:
             bool: True if the document was successfully loaded, False otherwise.)")
         """
-        return self.parser.load_document(key=key, filename=filename)
+        return self.parser.load_document(key=key, filename=filename, password=password)
 
-    def _load_document_from_bytesio(self, key: str, data: BytesIO) -> bool:
+    def _load_document_from_bytesio(self, key: str, data: BytesIO, password: Optional[str] = None) -> bool:
         """Load a document by key from a BytesIO-like object.
 
         Parameters:
             key (str): The unique key to identify the document.
              bytes_io (Any): A BytesIO-like object containing the document data.
+             password (Optional[str]): Password for an encrypted document.
 
         Returns:
              bool: True if the document was successfully loaded, False otherwise.)")
         """
-        return self.parser.load_document_from_bytesio(key=key, bytes_io=data)
+        return self.parser.load_document_from_bytesio(key=key, bytes_io=data, password=password)

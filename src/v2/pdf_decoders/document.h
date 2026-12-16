@@ -4,10 +4,21 @@
 #define PDF_DOCUMENT_DECODER_H
 
 #include <qpdf/QPDF.hh>
+#include <qpdf/QPDFExc.hh>
 //#include <qpdf/QPDFPageObjectHelper.hh>
 
 namespace pdflib
 {
+
+  // Thrown when a PDF is encrypted and the supplied password (or the
+  // empty default password) is incorrect.
+  class pdf_password_error: public std::runtime_error
+  {
+  public:
+    explicit pdf_password_error(const std::string& msg):
+      std::runtime_error(msg)
+    {}
+  };
 
   template<>
   class pdf_decoder<DOCUMENT>
@@ -27,8 +38,11 @@ namespace pdflib
     nlohmann::json get_meta_xml() { return json_annots["meta_xml"]; }
     nlohmann::json get_table_of_contents() { return json_annots["table_of_contents"]; }
     
-    bool process_document_from_file(std::string& _filename);
-    bool process_document_from_bytesio(std::string& _buffer);
+    // `password` may be empty: QPDF then tries the empty password, which
+    // opens files that only carry an owner password. Throws
+    // pdf_password_error if the file is encrypted and the password is wrong.
+    bool process_document_from_file(std::string& _filename, const std::string& password="");
+    bool process_document_from_bytesio(std::string& _buffer, const std::string& password="");
 
     void decode_document(std::string page_boundary, bool do_sanitization);
 
@@ -139,7 +153,7 @@ namespace pdflib
     return json_document;
   }
 
-  bool pdf_decoder<DOCUMENT>::process_document_from_file(std::string& _filename)
+  bool pdf_decoder<DOCUMENT>::process_document_from_file(std::string& _filename, const std::string& password)
   {
     filename = _filename; // save it    
     LOG_S(INFO) << "start processing '" << filename << "' by qpdf ...";        
@@ -148,7 +162,7 @@ namespace pdflib
     
     try
       {
-        qpdf_document.processFile(filename.c_str());
+        qpdf_document.processFile(filename.c_str(), password.empty()? nullptr : password.c_str());
         LOG_S(INFO) << "filename: " << filename << " processed by qpdf!";        
 
         qpdf_root  = qpdf_document.getRoot();
@@ -165,6 +179,17 @@ namespace pdflib
 	  info["#-pages"] = number_of_pages;
 	}
       }
+    catch(const QPDFExc& exc)
+      {
+        if(exc.getErrorCode()==qpdf_e_password)
+          {
+            LOG_S(ERROR) << "filename: " << filename << " is encrypted and the password is incorrect";
+            throw pdf_password_error("PDF is encrypted and the supplied password is incorrect (or missing)");
+          }
+
+        LOG_S(ERROR) << "filename: " << filename << " can not be processed by qpdf: " << exc.what();
+        return false;
+      }
     catch(const std::exception& exc)
       {
         LOG_S(ERROR) << "filename: " << filename << " can not be processed by qpdf: " << exc.what();        
@@ -176,7 +201,7 @@ namespace pdflib
     return true;
   }
   
-  bool pdf_decoder<DOCUMENT>::process_document_from_bytesio(std::string& _buffer)
+  bool pdf_decoder<DOCUMENT>::process_document_from_bytesio(std::string& _buffer, const std::string& password)
   {
     buffer = _buffer;    
     LOG_S(INFO) << "start processing buffer of size " << buffer.size() << " by qpdf ...";
@@ -187,7 +212,7 @@ namespace pdflib
       {
 	std::string description = "processing buffer";	
         qpdf_document.processMemoryFile(description.c_str(),
-					buffer.c_str(), buffer.size());
+					buffer.c_str(), buffer.size(), password.empty()? nullptr : password.c_str());
 
         LOG_S(INFO) << "buffer processed by qpdf!";        
 
@@ -205,7 +230,18 @@ namespace pdflib
 	  info["#-pages"] = number_of_pages;
 	}
       }
-    catch(const std::exception & exc)
+    catch(const QPDFExc& exc)
+      {
+        if(exc.getErrorCode()==qpdf_e_password)
+          {
+            LOG_S(ERROR) << "filename: " << filename << " is encrypted and the password is incorrect";
+            throw pdf_password_error("PDF is encrypted and the supplied password is incorrect (or missing)");
+          }
+
+        LOG_S(ERROR) << "filename: " << filename << " can not be processed by qpdf: " << exc.what();
+        return false;
+      }
+    catch(const std::exception& exc)
       {
         LOG_S(ERROR) << "filename: " << filename << " can not be processed by qpdf: " << exc.what();        
         return false;

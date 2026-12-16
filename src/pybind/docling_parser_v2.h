@@ -26,8 +26,8 @@ namespace docling
     bool is_loaded(std::string key);
     std::vector<std::string> list_loaded_keys();
 
-    bool load_document(std::string key, std::string filename);
-    bool load_document_from_bytesio(std::string key, pybind11::object bytes_io);
+    bool load_document(std::string key, std::string filename, std::string password="");
+    bool load_document_from_bytesio(std::string key, pybind11::object bytes_io, std::string password="");
 
     bool unload_document(std::string key);
 
@@ -176,13 +176,20 @@ namespace docling
     return (key2doc.count(key)==1);
   }
 
-  bool docling_parser_v2::load_document(std::string key, std::string filename)
+  bool docling_parser_v2::load_document(std::string key, std::string filename, std::string password)
   {
     if (std::filesystem::exists(filename))
       {
-        //key2doc[key] = std::filesystem::path(filename);
-	key2doc[key] = std::make_shared<decoder_type>();
-	key2doc.at(key)->process_document_from_file(filename);
+	auto decoder = std::make_shared<decoder_type>();
+
+	// may throw pdflib::pdf_password_error (mapped to a Python exception)
+	if(not decoder->process_document_from_file(filename, password))
+	  {
+	    LOG_S(ERROR) << "could not decode document: " << filename;
+	    return false;
+	  }
+
+	key2doc[key] = decoder;
 	return true;
       }
 
@@ -190,7 +197,7 @@ namespace docling
     return false;
   }
 
-  bool docling_parser_v2::load_document_from_bytesio(std::string key, pybind11::object bytes_io)
+  bool docling_parser_v2::load_document_from_bytesio(std::string key, pybind11::object bytes_io, std::string password)
   {
     logging_lib::info("pdf-parser") << __FILE__ << ":" << __LINE__ << "\t" << __FUNCTION__;
 
@@ -211,10 +218,20 @@ namespace docling
 
     try
       {
-	key2doc[key] = std::make_shared<decoder_type>();
-	key2doc.at(key)->process_document_from_bytesio(data_str);
+	auto decoder = std::make_shared<decoder_type>();
 
+	if(not decoder->process_document_from_bytesio(data_str, password))
+	  {
+	    LOG_S(ERROR) << "could not decode bytesio object for key="<<key;
+	    return false;
+	  }
+
+	key2doc[key] = decoder;
 	return true;
+      }
+    catch(const pdflib::pdf_password_error& exc)
+      {
+	throw; // let pybind11 translate it into a Python exception
       }
     catch(const std::exception& exc)
       {

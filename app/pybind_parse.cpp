@@ -1,5 +1,7 @@
 //-*-C++-*-
 
+#include <optional>
+
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/buffer_info.h>
@@ -11,6 +13,9 @@
 #include <pybind/docling_sanitizer.h>
 
 PYBIND11_MODULE(pdf_parsers, m) {
+
+  // raised when an encrypted PDF is opened with a wrong or missing password
+  pybind11::register_exception<pdflib::pdf_password_error>(m, "PdfPasswordError", PyExc_RuntimeError);
 
   // purely for backward compatibility 
   pybind11::class_<docling::docling_parser_v1>(m, "pdf_parser_v1")
@@ -247,36 +252,46 @@ PYBIND11_MODULE(pdf_parsers, m) {
         List[str]: A list of keys for the currently loaded documents.)")
     
     .def("load_document",
-	 [](docling::docling_parser_v2 &self, const std::string &key, const std::string &filename) -> bool {
-	   return self.load_document(key, filename);
+	 [](docling::docling_parser_v2 &self, const std::string &key, const std::string &filename, std::optional<std::string> password) -> bool {
+	   return self.load_document(key, filename, password.value_or(""));
 	 },
 	 pybind11::arg("key"),
 	 pybind11::arg("filename"),
+	 pybind11::arg("password") = pybind11::none(),
 	 R"(
     Load a document by key and filename.
 
     Parameters:
         key (str): The unique key to identify the document.
         filename (str): The path to the document file to load.
+        password (Optional[str]): Password for an encrypted document.
 
     Returns:
-        bool: True if the document was successfully loaded, False otherwise.)")
+        bool: True if the document was successfully loaded, False otherwise.
+
+    Raises:
+        PdfPasswordError: If the document is encrypted and the password is incorrect or missing.)")
     
     .def("load_document_from_bytesio",
-	 [](docling::docling_parser_v2 &self, const std::string &key, pybind11::object bytes_io) -> bool {
-	   return self.load_document_from_bytesio(key, bytes_io);
+	 [](docling::docling_parser_v2 &self, const std::string &key, pybind11::object bytes_io, std::optional<std::string> password) -> bool {
+	   return self.load_document_from_bytesio(key, bytes_io, password.value_or(""));
 	 },
 	 pybind11::arg("key"),
 	 pybind11::arg("bytes_io"),
+	 pybind11::arg("password") = pybind11::none(),
 	 R"(
     Load a document by key from a BytesIO-like object.
 
     Parameters:
         key (str): The unique key to identify the document.
         bytes_io (Any): A BytesIO-like object containing the document data.
+        password (Optional[str]): Password for an encrypted document.
 
     Returns:
-        bool: True if the document was successfully loaded, False otherwise.)")
+        bool: True if the document was successfully loaded, False otherwise.
+
+    Raises:
+        PdfPasswordError: If the document is encrypted and the password is incorrect or missing.)")
     
     .def("unload_document",
 	 [](docling::docling_parser_v2 &self, const std::string &key) -> bool {
